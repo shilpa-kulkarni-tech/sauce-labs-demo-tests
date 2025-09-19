@@ -1,0 +1,216 @@
+name: Sauce Labs Demo App - Mobile Test Automation
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    # Run tests daily at 2 AM UTC
+    - cron: '0 2 * * *'
+
+jobs:
+  test-android:
+    runs-on: ubuntu-latest
+    name: Android Tests
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.9'
+
+    - name: Cache dependencies
+      uses: actions/cache@v3
+      with:
+        path: ~/.cache/pip
+        key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
+        restore-keys: |
+          ${{ runner.os }}-pip-
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+
+    - name: Create directories
+      run: |
+        mkdir -p screenshots
+        mkdir -p reports
+        mkdir -p allure-results
+
+    - name: Run Android tests
+      env:
+        BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+        BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+      run: |
+        pytest tests/ \
+          --platform=android \
+          --alluredir=allure-results \
+          --html=reports/android_report.html \
+          --self-contained-html \
+          -v
+
+    - name: Upload test results
+      uses: actions/upload-artifact@v3
+      if: always()
+      with:
+        name: android-test-results
+        path: |
+          reports/
+          screenshots/
+          allure-results/
+
+    - name: Upload Allure results
+      uses: actions/upload-artifact@v3
+      if: always()
+      with:
+        name: android-allure-results
+        path: allure-results/
+
+  test-ios:
+    runs-on: ubuntu-latest
+    name: iOS Tests
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.9'
+
+    - name: Cache dependencies
+      uses: actions/cache@v3
+      with:
+        path: ~/.cache/pip
+        key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
+        restore-keys: |
+          ${{ runner.os }}-pip-
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+
+    - name: Create directories
+      run: |
+        mkdir -p screenshots
+        mkdir -p reports
+        mkdir -p allure-results
+
+    - name: Run iOS tests
+      env:
+        BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+        BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+      run: |
+        pytest tests/ \
+          --platform=ios \
+          --alluredir=allure-results \
+          --html=reports/ios_report.html \
+          --self-contained-html \
+          -v
+
+    - name: Upload test results
+      uses: actions/upload-artifact@v3
+      if: always()
+      with:
+        name: ios-test-results
+        path: |
+          reports/
+          screenshots/
+          allure-results/
+
+    - name: Upload Allure results
+      uses: actions/upload-artifact@v3
+      if: always()
+      with:
+        name: ios-allure-results
+        path: allure-results/
+
+  smoke-tests:
+    runs-on: ubuntu-latest
+    name: Smoke Tests
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.9'
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+
+    - name: Run smoke tests
+      env:
+        BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+        BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+      run: |
+        pytest tests/ \
+          -m smoke \
+          --platform=android \
+          --alluredir=allure-results \
+          --html=reports/smoke_report.html \
+          --self-contained-html \
+          -v
+
+    - name: Upload smoke test results
+      uses: actions/upload-artifact@v3
+      if: always()
+      with:
+        name: smoke-test-results
+        path: |
+          reports/
+          screenshots/
+          allure-results/
+
+  generate-report:
+    runs-on: ubuntu-latest
+    name: Generate Allure Report
+    needs: [test-android, test-ios]
+    if: always()
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+
+    - name: Download Android results
+      uses: actions/download-artifact@v3
+      with:
+        name: android-allure-results
+        path: allure-results-android/
+
+    - name: Download iOS results
+      uses: actions/download-artifact@v3
+      with:
+        name: ios-allure-results
+        path: allure-results-ios/
+
+    - name: Merge results
+      run: |
+        mkdir -p allure-results
+        cp -r allure-results-android/* allure-results/ || true
+        cp -r allure-results-ios/* allure-results/ || true
+
+    - name: Generate Allure report
+      uses: simple-elf/allure-report-action@master
+      if: always()
+      with:
+        allure_results: allure-results
+        allure_report: allure-report
+
+    - name: Deploy to GitHub Pages
+      uses: peaceiris/actions-gh-pages@v3
+      if: always()
+      with:
+        github_token: ${{ secrets.GITHUB_TOKEN }}
+        publish_dir: allure-report
